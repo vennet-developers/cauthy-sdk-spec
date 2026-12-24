@@ -1,0 +1,25 @@
+{
+  "gate": "block",
+  "parts": {
+    "conformance": {
+      "run": "cd conformance && go vet ./... && go test ./...",
+      "paths": [
+        "*"
+      ],
+      "except": [
+        "go/*"
+      ]
+    },
+    "go": {
+      "run": "cd go && go vet ./... && go test ./... && test ! -f go.sum",
+      "paths": [
+        "go/*",
+        "openapi/*"
+      ]
+    }
+  },
+  "tools": [
+    "claude"
+  ],
+  "public": true
+}
