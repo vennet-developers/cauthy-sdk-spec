@@ -64,7 +64,9 @@ type AgentResource struct {
 	// What the server authenticates token exchanges with
 	ClientID string `json:"client_id"`
 	// Whether a client secret was issued
-	HasSecret bool   `json:"has_secret"`
+	HasSecret bool `json:"has_secret"`
+	// Cauthy's own MCP server: it can be turned off (deleted), not edited
+	Managed   bool   `json:"managed"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -337,6 +339,13 @@ type GuestUpgradeRequest struct {
 	DisplayName *string `json:"display_name,omitempty"`
 }
 
+// The link that makes an invited account the person's, as the invitation mail carries it. It is a credential, so keep it out of logs.
+type InvitationLink struct {
+	// The application's page for accepting invitations (`X-Cauthy-Link-To`) with its `token`, else Cauthy's own page.
+	URL       *string `json:"url,omitempty"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
+}
+
 type InvitationOptions struct {
 	// Language of the email; one the hosted pages know (`en`, `es`).
 	Locale *string `json:"locale,omitempty"`
@@ -344,6 +353,8 @@ type InvitationOptions struct {
 	ClientID *string `json:"client_id,omitempty"`
 	// Where to land afterwards; must be on the origin of one of the client's redirect URIs.
 	ReturnTo *string `json:"return_to,omitempty"`
+	// `false` mails nothing and answers the invitation's link (`invitation`) for the application to send itself. Only an application's own token may ask for it (`deliver_needs_system`, 403). The link is single use, lasts as long as a mailed one (7 days) and spends any link of the account issued or mailed before it.
+	Deliver *bool `json:"deliver,omitempty"`
 }
 
 type InviteUserRequest struct {
@@ -354,8 +365,10 @@ type InviteUserRequest struct {
 
 type InvitedUser struct {
 	WorkspaceUserDetail
-	// False when the email could not be sent.
+	// False when the email could not be sent, and with `deliver` false.
 	InvitationSent *bool `json:"invitation_sent,omitempty"`
+	// Only with `deliver` false.
+	Invitation *InvitationLink `json:"invitation,omitempty"`
 }
 
 // A fresh access and refresh token.
@@ -695,6 +708,10 @@ type OAuthClientTheme struct {
 	Radius *int64 `json:"radius,omitempty"`
 	// Buttons, in pixels.
 	ButtonRadius *int64 `json:"button_radius,omitempty"`
+	// The card alone, in pixels; without it, `radius`.
+	CardRadius *int64 `json:"card_radius,omitempty"`
+	// `false` draws the card with no line around it.
+	CardBorder *bool `json:"card_border,omitempty"`
 	// A CSS font-family list.
 	FontFamily *string          `json:"font_family,omitempty"`
 	Fonts      []OAuthThemeFont `json:"fonts,omitempty"`
@@ -712,6 +729,20 @@ type OAuthClientTheme struct {
 	Texts map[string]OAuthThemeTexts `json:"texts,omitempty"`
 	// Stackmyth tokens (`--sm-*`) laid over the values above.
 	Tokens map[string]string `json:"tokens,omitempty"`
+	// What some pages or emails wear differently, over the values above. Pages: `signin` (signing in, the second step), `signup` (creating an account, confirming its address, accepting an invitation), `recovery` (a forgotten password), `account` (the person's own account). Emails: `mail_signin`, `mail_account`, `mail_recovery`, `mail_notices`. A group sets colours, corners, `card_border`, `font_family`, `logo_url` and `layout`; the font files, words, panel and tokens are the whole look's. A value a group sets wins over the Stackmyth token of the same meaning.
+	Groups *OAuthClientThemeGroups `json:"groups,omitempty"`
+}
+
+// What some pages or emails wear differently, over the values above. Pages: `signin` (signing in, the second step), `signup` (creating an account, confirming its address, accepting an invitation), `recovery` (a forgotten password), `account` (the person's own account). Emails: `mail_signin`, `mail_account`, `mail_recovery`, `mail_notices`. A group sets colours, corners, `card_border`, `font_family`, `logo_url` and `layout`; the font files, words, panel and tokens are the whole look's. A value a group sets wins over the Stackmyth token of the same meaning.
+type OAuthClientThemeGroups struct {
+	Signin       *OAuthThemeGroup `json:"signin,omitempty"`
+	Signup       *OAuthThemeGroup `json:"signup,omitempty"`
+	Recovery     *OAuthThemeGroup `json:"recovery,omitempty"`
+	Account      *OAuthThemeGroup `json:"account,omitempty"`
+	MailSignin   *OAuthThemeGroup `json:"mail_signin,omitempty"`
+	MailAccount  *OAuthThemeGroup `json:"mail_account,omitempty"`
+	MailRecovery *OAuthThemeGroup `json:"mail_recovery,omitempty"`
+	MailNotices  *OAuthThemeGroup `json:"mail_notices,omitempty"`
 }
 
 type OAuthClientUpdateRequest struct {
@@ -788,6 +819,31 @@ type OAuthThemeFont struct {
 	Style  *string `json:"style,omitempty"`
 }
 
+// The look of one group of pages or emails; what it leaves out is the application's.
+type OAuthThemeGroup struct {
+	Background        *string `json:"background,omitempty"`
+	Surface           *string `json:"surface,omitempty"`
+	Text              *string `json:"text,omitempty"`
+	TextMuted         *string `json:"text_muted,omitempty"`
+	Border            *string `json:"border,omitempty"`
+	InputBackground   *string `json:"input_background,omitempty"`
+	InputBorder       *string `json:"input_border,omitempty"`
+	Primary           *string `json:"primary,omitempty"`
+	PrimaryText       *string `json:"primary_text,omitempty"`
+	Accent            *string `json:"accent,omitempty"`
+	Error             *string `json:"error,omitempty"`
+	ErrorBackground   *string `json:"error_background,omitempty"`
+	Success           *string `json:"success,omitempty"`
+	SuccessBackground *string `json:"success_background,omitempty"`
+	FontFamily        *string `json:"font_family,omitempty"`
+	LogoURL           *string `json:"logo_url,omitempty"`
+	Radius            *int64  `json:"radius,omitempty"`
+	ButtonRadius      *int64  `json:"button_radius,omitempty"`
+	CardRadius        *int64  `json:"card_radius,omitempty"`
+	CardBorder        *bool   `json:"card_border,omitempty"`
+	Layout            *string `json:"layout,omitempty"`
+}
+
 type OAuthThemeLink struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
@@ -832,10 +888,12 @@ type OAuthUserInfo struct {
 	// When an unconfirmed address stops being enough (UTC).
 	EmailVerifyBy *string `json:"email_verify_by,omitempty"`
 	// Past that moment: the account reads and does not write.
-	Restricted *bool    `json:"restricted,omitempty"`
-	Name       *string  `json:"name,omitempty"`
-	Locale     *string  `json:"locale,omitempty"`
-	Roles      []string `json:"roles"`
+	Restricted *bool   `json:"restricted,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	Locale     *string `json:"locale,omitempty"`
+	// The address of the person's photo; left out without one.
+	Picture *string  `json:"picture,omitempty"`
+	Roles   []string `json:"roles"`
 	// A guest session; carries no email.
 	Anonymous *bool `json:"anonymous,omitempty"`
 }
@@ -878,6 +936,8 @@ type OrganizationMemberResult struct {
 	OrganizationMember
 	// The address had no account: one was made and invited.
 	Invited *bool `json:"invited,omitempty"`
+	// Only with `deliver` false, when an account was made.
+	Invitation *InvitationLink `json:"invitation,omitempty"`
 }
 
 type OrganizationMembership struct {
@@ -1077,6 +1137,8 @@ type SelfAccount struct {
 	MFAEnabled  *bool `json:"mfa_enabled,omitempty"`
 	// "" follows the browser.
 	Locale *string `json:"locale,omitempty"`
+	// The address of the person's photo; "" without one.
+	PictureURL *string `json:"picture_url,omitempty"`
 }
 
 // A sign-in result. Either the token fields, or (when a second step is required)

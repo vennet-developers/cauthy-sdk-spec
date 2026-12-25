@@ -777,6 +777,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/me/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set my photo
+         * @description The body is the image. Its middle square is drawn again at up to 256 by 256 pixels, without what
+         *     the file carried (a location, a camera), and served at the new address in `picture_url`.
+         *     Emits `user.picture_changed`.
+         */
+        put: operations["setMyPicture"];
+        post?: never;
+        /**
+         * Remove my photo
+         * @description Its address stops answering; a copy may be kept for up to an hour. Emits
+         *     `user.picture_changed` when there was one.
+         */
+        delete: operations["removeMyPicture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/me/legal": {
         parameters: {
             query?: never;
@@ -1395,6 +1422,28 @@ export interface paths {
          *     (`connection` is `null` when not). Never says whether the address has an account.
          */
         post: operations["ssoDiscover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a photo or a logo
+         * @description The image a `picture_url`, `picture` or `logo_url` is the address of. Public: whoever has the
+         *     address may see it, from any site. A new upload has a new address, so an address always
+         *     answers the same image; it may be kept for an hour.
+         */
+        get: operations["getImage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2835,8 +2884,10 @@ export interface components {
             has_password?: boolean;
         };
         InvitedUser: components["schemas"]["WorkspaceUserDetail"] & {
-            /** @description False when the email could not be sent. */
+            /** @description False when the email could not be sent, and with `deliver` false. */
             invitation_sent?: boolean;
+            /** @description Only with `deliver` false. */
+            invitation?: components["schemas"]["InvitationLink"];
         };
         InvitationOptions: {
             /** @description Language of the email; one the hosted pages know (`en`, `es`). */
@@ -2845,6 +2896,21 @@ export interface components {
             client_id?: string;
             /** @description Where to land afterwards; must be on the origin of one of the client's redirect URIs. */
             return_to?: string;
+            /**
+             * @description `false` mails nothing and answers the invitation's link (`invitation`) for the application to send itself. Only an application's own token may ask for it (`deliver_needs_system`, 403). The link is single use, lasts as long as a mailed one (7 days) and spends any link of the account issued or mailed before it.
+             * @default true
+             */
+            deliver: boolean;
+        };
+        /** @description The link that makes an invited account the person's, as the invitation mail carries it. It is a credential, so keep it out of logs. */
+        InvitationLink: {
+            /**
+             * Format: uri
+             * @description The application's page for accepting invitations (`X-Cauthy-Link-To`) with its `token`, else Cauthy's own page.
+             */
+            url?: string;
+            /** Format: date-time */
+            expires_at?: string;
         };
         InviteUserRequest: {
             /** Format: email */
@@ -2914,6 +2980,8 @@ export interface components {
         OrganizationMemberResult: components["schemas"]["OrganizationMember"] & {
             /** @description The address had no account: one was made and invited. */
             invited?: boolean;
+            /** @description Only with `deliver` false, when an account was made. */
+            invitation?: components["schemas"]["InvitationLink"];
         };
         AddOrganizationMemberRequest: {
             /** @description Lowercase letters, digits, `-` or `_`, starting with a letter, at most 63. */
@@ -3186,6 +3254,8 @@ export interface components {
             mfa_enabled?: boolean;
             /** @description "" follows the browser. */
             locale?: string;
+            /** @description The address of the person's photo; "" without one. */
+            picture_url?: string;
         };
         AccountSession: {
             /** @description e.g. "Mac · Chrome"; "" when the browser did not say. */
@@ -3519,6 +3589,8 @@ export interface components {
             client_id: string;
             /** @description Whether a client secret was issued */
             has_secret: boolean;
+            /** @description Cauthy's own MCP server: it can be turned off (deleted), not edited */
+            managed: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -3651,6 +3723,8 @@ export interface components {
             restricted?: boolean;
             name?: string;
             locale?: string;
+            /** @description The address of the person's photo; left out without one. */
+            picture?: string;
             roles: string[];
             /** @description A guest session; carries no email. */
             anonymous?: boolean;
@@ -3781,6 +3855,10 @@ export interface components {
             radius?: number;
             /** @description Buttons, in pixels. */
             button_radius?: number;
+            /** @description The card alone, in pixels; without it, `radius`. */
+            card_radius?: number;
+            /** @description `false` draws the card with no line around it. */
+            card_border?: boolean;
             /** @description A CSS font-family list. */
             font_family?: string;
             fonts?: components["schemas"]["OAuthThemeFont"][];
@@ -3805,6 +3883,42 @@ export interface components {
             tokens?: {
                 [key: string]: string;
             };
+            /** @description What some pages or emails wear differently, over the values above. Pages: `signin` (signing in, the second step), `signup` (creating an account, confirming its address, accepting an invitation), `recovery` (a forgotten password), `account` (the person's own account). Emails: `mail_signin`, `mail_account`, `mail_recovery`, `mail_notices`. A group sets colours, corners, `card_border`, `font_family`, `logo_url` and `layout`; the font files, words, panel and tokens are the whole look's. A value a group sets wins over the Stackmyth token of the same meaning. */
+            groups?: {
+                signin?: components["schemas"]["OAuthThemeGroup"];
+                signup?: components["schemas"]["OAuthThemeGroup"];
+                recovery?: components["schemas"]["OAuthThemeGroup"];
+                account?: components["schemas"]["OAuthThemeGroup"];
+                mail_signin?: components["schemas"]["OAuthThemeGroup"];
+                mail_account?: components["schemas"]["OAuthThemeGroup"];
+                mail_recovery?: components["schemas"]["OAuthThemeGroup"];
+                mail_notices?: components["schemas"]["OAuthThemeGroup"];
+            };
+        };
+        /** @description The look of one group of pages or emails; what it leaves out is the application's. */
+        OAuthThemeGroup: {
+            background?: string;
+            surface?: string;
+            text?: string;
+            text_muted?: string;
+            border?: string;
+            input_background?: string;
+            input_border?: string;
+            primary?: string;
+            primary_text?: string;
+            accent?: string;
+            error?: string;
+            error_background?: string;
+            success?: string;
+            success_background?: string;
+            font_family?: string;
+            logo_url?: string;
+            radius?: number;
+            button_radius?: number;
+            card_radius?: number;
+            card_border?: boolean;
+            /** @enum {string} */
+            layout?: "card" | "split";
         };
         /** @description A workspace a login resolved to. */
         LoginTenant: {
@@ -4067,8 +4181,8 @@ export interface operations {
                 };
             };
             /**
-             * @description `user_suspended`, `email_not_confirmed`, `risk_blocked` (the sign-in looked too unlike the
-             *     account's usual ones), `sso_required` (`meta.connection` names the connection),
+             * @description `user_suspended`, `email_not_confirmed`, `risk_blocked` (the address is blocked or known
+             *     for attacks), `sso_required` (`meta.connection` names the connection),
              *     `captcha_required`, `captcha_failed`, or `password_disabled` (the workspace's
              *     `allow_password` is off).
              */
@@ -4101,7 +4215,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The challenge could not be checked (`captcha_unavailable`) */
+            /** @description The challenge could not be checked (`captcha_unavailable`), or the sign-in owes a code by email that could not be sent (`code_not_sent`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4734,6 +4848,15 @@ export interface operations {
             };
             /** @description `invalid_token`: unknown, expired or already used */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The sign-in owes a code by email that could not be sent (`code_not_sent`) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6079,6 +6202,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description The platform owner, administering a client's workspace, has no account in it (`no_account_here`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     updateMyAccount: {
@@ -6274,6 +6406,92 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    setMyPicture: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant slug. Identifies the data isolation context. */
+                "X-Tenant-Key": components["parameters"]["TenantKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The image itself, up to 10 MB and 25 megapixels. */
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description As it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SelfAccount"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `image_too_large`: over 10 MB or 25 megapixels */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `image_unreadable`: not a PNG, JPEG or WebP image */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `upload_in_progress`: the caller has another upload on its way, or too many people do. Sends `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    removeMyPicture: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant slug. Identifies the data isolation context. */
+                "X-Tenant-Key": components["parameters"]["TenantKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SelfAccount"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     listMyPendingLegalDocuments: {
@@ -7948,6 +8166,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `shared_credentials_not_for_production`: the provider uses Cauthy's shared app, which is for development and testing only, and `redirect_uri` is a production address */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description `provider_not_configured` */
             404: {
                 headers: {
@@ -7957,7 +8184,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `provider_unavailable` — the provider answers with a form POST this server cannot receive */
+            /** @description `provider_unavailable` — the provider answers with a form POST this server cannot receive; `shared_credentials_unavailable`: the provider uses Cauthy's shared app, which this deployment does not offer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8099,6 +8326,38 @@ export interface operations {
             };
             /** @description `validation_error` — an email address is required */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description `not_found`: no such image */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10048,7 +10307,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["OrganizationMember"][];
+                        data?: (components["schemas"]["OrganizationMember"] & {
+                            /** @description The invitation was sent and not yet accepted (the account has no password yet); `POST /v1/users/{id}/invite` sends it again. `status` stays `active`. */
+                            invited?: boolean;
+                        })[];
                         /** @description Number of items in `data`. */
                         total_count?: number;
                     };
@@ -10160,7 +10422,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `forbidden` (missing `organizations:manage`), `other_system` */
+            /** @description `forbidden` (missing `organizations:manage`), `other_system`, `deliver_needs_system` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10994,7 +11256,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `forbidden`: the caller lacks `users:manage` */
+            /** @description `forbidden`: the caller lacks `users:manage`; `deliver_needs_system`: `deliver` false without an application's own token */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -382,8 +382,8 @@ paths:
                 status_text: Unauthorized
         '403':
           description: |
-            `user_suspended`, `email_not_confirmed`, `risk_blocked` (the sign-in looked too unlike the
-            account's usual ones), `sso_required` (`meta.connection` names the connection),
+            `user_suspended`, `email_not_confirmed`, `risk_blocked` (the address is blocked or known
+            for attacks), `sso_required` (`meta.connection` names the connection),
             `captcha_required`, `captcha_failed`, or `password_disabled` (the workspace's
             `allow_password` is off).
           content:
@@ -403,7 +403,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '503':
-          description: The challenge could not be checked (`captcha_unavailable`)
+          description: The challenge could not be checked (`captcha_unavailable`), or the sign-in owes a code by email that could not be sent (`code_not_sent`)
           content:
             application/json:
               schema:
@@ -969,6 +969,12 @@ paths:
                 $ref: '#/components/schemas/ApiError'
         '422':
           description: '`invalid_token`: unknown, expired or already used'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: The sign-in owes a code by email that could not be sent (`code_not_sent`)
           content:
             application/json:
               schema:
@@ -2343,6 +2349,92 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /v1/auth/me/picture:
+    put:
+      tags:
+        - Account
+      summary: Set my photo
+      description: |
+        The body is the image. Its middle square is drawn again at up to 256 by 256 pixels, without what
+        the file carried (a location, a camera), and served at the new address in `picture_url`.
+        Emits `user.picture_changed`.
+      operationId: setMyPicture
+      x-cauthy-flow: false
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantKey'
+      requestBody:
+        required: true
+        description: The image itself, up to 10 MB and 25 megapixels.
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: As it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SelfAccount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: '`image_too_large`: over 10 MB or 25 megapixels'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: '`image_unreadable`: not a PNG, JPEG or WebP image'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: '`upload_in_progress`: the caller has another upload on its way, or too many people do. Sends `Retry-After`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags:
+        - Account
+      summary: Remove my photo
+      description: |
+        Its address stops answering; a copy may be kept for up to an hour. Emits
+        `user.picture_changed` when there was one.
+      operationId: removeMyPicture
+      x-cauthy-flow: false
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantKey'
+      responses:
+        '200':
+          description: As it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SelfAccount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/auth/me/legal:
     get:
       tags:
@@ -3952,6 +4044,42 @@ paths:
                         nullable: true
         '400':
           description: '`validation_error` — an email address is required'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /v1/images/{id}:
+    get:
+      tags:
+        - Account
+      summary: Get a photo or a logo
+      description: |
+        The image a `picture_url`, `picture` or `logo_url` is the address of. Public: whoever has the
+        address may see it, from any site. A new upload has a new address, so an address always
+        answers the same image; it may be kept for an hour.
+      operationId: getImage
+      x-cauthy-flow: false
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: '`not_found`: no such image'
           content:
             application/json:
               schema:
@@ -8804,6 +8932,9 @@ components:
         locale:
           type: string
           description: '"" follows the browser.'
+        picture_url:
+          type: string
+          description: The address of the person's photo; "" without one.
     AccountSession:
       type: object
       properties:
@@ -9349,6 +9480,7 @@ components:
         - delegations
         - client_id
         - has_secret
+        - managed
         - created_at
         - updated_at
       properties:
@@ -9374,6 +9506,9 @@ components:
         has_secret:
           type: boolean
           description: Whether a client secret was issued
+        managed:
+          type: boolean
+          description: "Cauthy's own MCP server: it can be turned off (deleted), not edited"
         created_at:
           type: string
           format: date-time
@@ -9662,6 +9797,9 @@ components:
           type: string
         locale:
           type: string
+        picture:
+          type: string
+          description: The address of the person's photo; left out without one.
         roles:
           type: array
           items:
@@ -9890,6 +10028,14 @@ components:
           minimum: 0
           maximum: 40
           description: Buttons, in pixels.
+        card_radius:
+          type: integer
+          minimum: 0
+          maximum: 40
+          description: The card alone, in pixels; without it, `radius`.
+        card_border:
+          type: boolean
+          description: '`false` draws the card with no line around it.'
         font_family:
           type: string
           description: A CSS font-family list.
@@ -9927,6 +10073,83 @@ components:
           additionalProperties:
             type: string
           description: Stackmyth tokens (`--sm-*`) laid over the values above.
+        groups:
+          type: object
+          additionalProperties: false
+          description: 'What some pages or emails wear differently, over the values above. Pages: `signin` (signing in, the second step), `signup` (creating an account, confirming its address, accepting an invitation), `recovery` (a forgotten password), `account` (the person''s own account). Emails: `mail_signin`, `mail_account`, `mail_recovery`, `mail_notices`. A group sets colours, corners, `card_border`, `font_family`, `logo_url` and `layout`; the font files, words, panel and tokens are the whole look''s. A value a group sets wins over the Stackmyth token of the same meaning.'
+          properties:
+            signin:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            signup:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            recovery:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            account:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            mail_signin:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            mail_account:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            mail_recovery:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+            mail_notices:
+              $ref: '#/components/schemas/OAuthThemeGroup'
+    OAuthThemeGroup:
+      type: object
+      additionalProperties: false
+      description: The look of one group of pages or emails; what it leaves out is the application's.
+      properties:
+        background:
+          type: string
+        surface:
+          type: string
+        text:
+          type: string
+        text_muted:
+          type: string
+        border:
+          type: string
+        input_background:
+          type: string
+        input_border:
+          type: string
+        primary:
+          type: string
+        primary_text:
+          type: string
+        accent:
+          type: string
+        error:
+          type: string
+        error_background:
+          type: string
+        success:
+          type: string
+        success_background:
+          type: string
+        font_family:
+          type: string
+        logo_url:
+          type: string
+        radius:
+          type: integer
+          minimum: 0
+          maximum: 40
+        button_radius:
+          type: integer
+          minimum: 0
+          maximum: 40
+        card_radius:
+          type: integer
+          minimum: 0
+          maximum: 40
+        card_border:
+          type: boolean
+        layout:
+          type: string
+          enum:
+            - card
+            - split
     LoginTenant:
       type: object
       description: A workspace a login resolved to.
