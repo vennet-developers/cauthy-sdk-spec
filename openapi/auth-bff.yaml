@@ -332,6 +332,7 @@ paths:
                 type: object
                 required: [session, status]
                 properties:
+                  returnTo: {type: [string, "null"]}
                   session: {type: object}
                   status: {type: string}
         default:
@@ -483,6 +484,7 @@ paths:
                 type: object
                 required: [session, status]
                 properties:
+                  returnTo: {type: [string, "null"]}
                   session: {type: object}
                   status: {type: string}
         default:
@@ -745,7 +747,7 @@ paths:
       tags: [sign-in]
       x-cauthy-level: basic
       x-cauthy-needs: [tenant, step, crosssite, json]
-      x-cauthy-sets-cookies: [session]
+      x-cauthy-sets-cookies: [session, step]
       x-cauthy-clears-cookies: [step]
       requestBody:
         required: true
@@ -763,10 +765,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [returnTo, session, status]
+                required: [status]
                 properties:
-                  returnTo: {type: string}
-                  session: {type: object}
+                  method: {type: [string, "null"]}
+                  returnTo: {type: [string, "null"]}
+                  session: {type: [object, "null"]}
                   status: {type: string}
         default:
           description: Error (bad_request)
@@ -780,7 +783,7 @@ paths:
       tags: [sign-in]
       x-cauthy-level: basic
       x-cauthy-needs: [tenant, crosssite, json]
-      x-cauthy-sets-cookies: [session]
+      x-cauthy-sets-cookies: [session, step]
       requestBody:
         required: true
         content:
@@ -798,9 +801,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [session, status]
+                required: [status]
                 properties:
-                  session: {type: object}
+                  method: {type: [string, "null"]}
+                  session: {type: [object, "null"]}
                   status: {type: string}
         default:
           description: Error (bad_request, invalid_token)

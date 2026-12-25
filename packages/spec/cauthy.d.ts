@@ -670,7 +670,8 @@ export interface paths {
         /**
          * Sign in with a magic-link token
          * @description Redeems the link's token once and issues tokens. Also sets the `cauthy_rt`
-         *     httpOnly refresh cookie.
+         *     httpOnly refresh cookie. When the account owes a second step it answers like
+         *     `POST /v1/auth/login`: `mfa_required` with `mfa_token`, and no session or cookie.
          */
         post: operations["verifyMagicLink"];
         delete?: never;
@@ -691,7 +692,8 @@ export interface paths {
         /**
          * Sign in with the emailed code
          * @description For a person who reads the mail on another device: the code sent beside the
-         *     sign-in link. Like `verify`, it sets the `cauthy_rt` refresh cookie.
+         *     sign-in link. Like `verify`, it sets the `cauthy_rt` refresh cookie, or answers
+         *     `mfa_required` with `mfa_token` when the account owes a second step.
          */
         post: operations["verifyMagicLinkCode"];
         delete?: never;
@@ -6066,7 +6068,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Signed in */
+            /** @description Signed in, or a second step is required (no session yet) */
             200: {
                 headers: {
                     /** @description `cauthy_rt` refresh cookie. */
@@ -6075,7 +6077,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["IssuedTokenPair"];
+                        data?: components["schemas"]["LoginResponse"];
                     };
                 };
             };
@@ -6128,7 +6130,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Signed in */
+            /** @description Signed in, or a second step is required (no session yet) */
             200: {
                 headers: {
                     /** @description `cauthy_rt` refresh cookie. */
@@ -6137,7 +6139,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["IssuedTokenPair"];
+                        data?: components["schemas"]["LoginResponse"];
                     };
                 };
             };

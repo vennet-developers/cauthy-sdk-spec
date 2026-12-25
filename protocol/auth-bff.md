@@ -42,7 +42,7 @@ Every cookie: `Path=/; HttpOnly; SameSite=Lax`, and `Secure` when the applicatio
 | `bad_request` | 400 | Body is not a JSON object, or a required shape is wrong |
 | `required`, `invalid_email`, `too_long`, `weak_password` | 400 | Validation, with `field` |
 | `step_expired` | 400 | The step cookie is missing or stale |
-| `step_up_required` | 401 | The route needs the current password (`field: password`); Cauthy's status passes through |
+| `step_up_required` | 401 | The route needs the current password (`field: password`); Cauthy's status passes through, and is 403 when the account has no password and must sign in again |
 | `invalid_credentials` | 401 | A wrong email or password |
 | `invalid_token` | 422 | A reset, verify, magic-link or invitation token Cauthy does not know |
 | `unauthenticated` | 401 | A route with `session` in `needs`, without a session |
@@ -82,6 +82,8 @@ An own-screens sign-in route answers one of:
 | `verification_required` | `email` | Sign-up held until the address is confirmed |
 | `sent` | `sentTo?`, `channel?` | A code, link or push went out |
 | `started` | `options` or `clientId` + `nonce` | A passkey or Google One Tap ceremony began |
+
+`POST /sign-in/email`, `/invitation/accept`, `/sign-in/magic-link/verify` and `/sign-in/email-code` may answer `mfa_required`. The step cookie of the second step then replaces the one of the step before, and keeps its `remember` and its return path. `POST /sign-in/email-code` answers `signed_in` with `returnTo`, the path the sign-in link was asked with; when a second step comes between, `POST /sign-in/mfa` and `/sign-in/mfa/push/finish` answer it instead. After `/sign-in/magic-link/verify` there is no `returnTo`: the page the link opened has it as `return_to`.
 
 At `strict`, every such answer also carries `next`, which tells the page what to do:
 

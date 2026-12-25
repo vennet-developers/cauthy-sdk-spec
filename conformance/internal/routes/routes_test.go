@@ -2,6 +2,7 @@ package routes
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -28,6 +29,26 @@ func TestLoadsTheTable(t *testing.T) {
 	}
 	if r.Success.Status != 200 || r.Success.Fields["status"] != "string" || r.Success.Fields["session"] != "object?" {
 		t.Fatalf("success: %+v", r.Success)
+	}
+}
+
+// Every sign-in that Cauthy may answer with a second step says so: no session
+// yet, and the step cookie set.
+func TestSignInsThatMayOweASecondStep(t *testing.T) {
+	table, err := Load(filepath.Join("..", "..", "..", "protocol", "routes.yaml"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	for _, id := range []string{"sign-in.email", "sign-in.invitation_accept", "sign-in.magic_link_verify", "sign-in.email_code"} {
+		r := table.ByID(id)
+		if r == nil || r.Success.Fields["session"] != "object?" || r.Success.Fields["method"] != "string?" || !slices.Contains(r.Sets, "step") {
+			t.Errorf("%s: %+v", id, r)
+		}
+	}
+	for _, id := range []string{"sign-in.email_code", "sign-in.mfa", "sign-in.mfa_push_finish"} {
+		if r := table.ByID(id); r == nil || r.Success.Fields["returnTo"] != "string?" {
+			t.Errorf("%s: %+v", id, r)
+		}
 	}
 }
 

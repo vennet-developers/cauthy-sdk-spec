@@ -1641,6 +1641,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        returnTo?: string | null;
                         session: Record<string, never>;
                         status: string;
                     };
@@ -1825,6 +1826,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        returnTo?: string | null;
                         session: Record<string, never>;
                         status: string;
                     };
@@ -2166,8 +2168,9 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        returnTo: string;
-                        session: Record<string, never>;
+                        method?: string | null;
+                        returnTo?: string | null;
+                        session?: Record<string, never> | null;
                         status: string;
                     };
                 };
@@ -2206,7 +2209,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        session: Record<string, never>;
+                        method?: string | null;
+                        session?: Record<string, never> | null;
                         status: string;
                     };
                 };
