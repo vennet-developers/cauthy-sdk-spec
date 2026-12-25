@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund # it holds the identity npm trusts: no dependency runs code here
       - name: the tag is the package's version
         run: test "spec/v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - name: the types are the documents'
