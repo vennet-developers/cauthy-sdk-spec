@@ -52,7 +52,9 @@ export interface paths {
          *       in `organization.name`; the person is made its owner. An invite-only system refuses sign-ups.
          *     - When the workspace confirms addresses, the account cannot sign in until the mailed link is
          *       opened (`verification_required: true`), or it gets a grace period ending at `verify_by`.
-         *       Registering again an address still pending confirmation sends a fresh link and answers `201`.
+         *       Registering again an address still pending confirmation answers `201` too: with the same password
+         *       it mails a fresh link, and with another one the mail asks to choose a password, which also
+         *       confirms the address.
          *     - When the workspace asks for a challenge, send the Turnstile answer in `X-Captcha-Token`.
          */
         post: operations["register"];
@@ -113,7 +115,8 @@ export interface paths {
          *
          *     **Step-up:** an account with a password must send its current `password`; without it, or
          *     with a wrong one, the answer is `401 step_up_required`. Accounts without a password
-         *     (SSO or social only) send no body.
+         *     (SSO or social only) send no body, and must have signed in within the last 10 minutes.
+         *     The same goes for every call that asks for the current password.
          *
          *     The credential is created in `pending` status and is **not active** until confirmed with a
          *     valid code via `POST /v1/auth/mfa/verify`. Calling setup again before confirming starts over
@@ -670,8 +673,10 @@ export interface paths {
         /**
          * Sign in with a magic-link token
          * @description Redeems the link's token once and issues tokens. Also sets the `cauthy_rt`
-         *     httpOnly refresh cookie. When the account owes a second step it answers like
-         *     `POST /v1/auth/login`: `mfa_required` with `mfa_token`, and no session or cookie.
+         *     httpOnly refresh cookie. An account that owes a second step gets
+         *     `mfa_required` and an `mfa_token` instead, as after a password. The first
+         *     time an address is confirmed this way, what the account had to sign in with
+         *     (password, second factors, linked providers, sessions) is removed.
          */
         post: operations["verifyMagicLink"];
         delete?: never;
@@ -692,8 +697,8 @@ export interface paths {
         /**
          * Sign in with the emailed code
          * @description For a person who reads the mail on another device: the code sent beside the
-         *     sign-in link. Like `verify`, it sets the `cauthy_rt` refresh cookie, or answers
-         *     `mfa_required` with `mfa_token` when the account owes a second step.
+         *     sign-in link. Like `verify`, it sets the `cauthy_rt` refresh cookie, or
+         *     answers `mfa_required` when the account owes a second step.
          */
         post: operations["verifyMagicLinkCode"];
         delete?: never;
@@ -1013,7 +1018,7 @@ export interface paths {
         get?: never;
         /**
          * Change a member's role
-         * @description Needs `cauthy:members` manage and a role the caller may assign. Only an owner gives the `owner` role or changes an owner's.
+         * @description Needs `cauthy:members` manage and a role the caller may assign. Only an owner gives the `owner` role or changes an owner's; anybody else gives only roles whose permissions are all in their own, and does not change their own role (`not_allowed`).
          */
         put: operations["setMyOrganizationMemberRole"];
         post?: never;
@@ -1690,7 +1695,7 @@ export interface paths {
         };
         /**
          * Authorization endpoint (code + PKCE)
-         * @description Starts a sign-in. Without a session, Cauthy shows its own sign-in page and later returns to `redirect_uri` with a code. A caller that sends a valid `Authorization: Bearer` access token of the workspace, or a browser holding the `cauthy_authz` session cookie, gets the code at once (unless `prompt=login` or `prompt=create`). Every client must send `response_type=code` (RFC 6749 §4.1.1). A client_id of an AI agent also requires `resource` (RFC 8707) and PKCE S256.
+         * @description Starts a sign-in. Without a session, Cauthy shows its own sign-in page and later returns to `redirect_uri` with a code. A browser holding the `cauthy_authz` session cookie gets the code at once (unless `prompt=login` or `prompt=create`). Every client must send `response_type=code` (RFC 6749 §4.1.1). A client_id of an AI agent also requires `resource` (RFC 8707) and PKCE S256.
          */
         get: operations["oauthAuthorize"];
         put?: never;
@@ -2074,7 +2079,7 @@ export interface paths {
         put?: never;
         /**
          * Add a member to an organization
-         * @description By `user_id`, or by `email`: an address with no account gets one and its invitation (as `POST /v1/users`). Answers 201 for a new member and 200 when an existing member's role was set; with `only_new`, an existing member is answered 409 `member_exists` and keeps their role. Emits `organization.member_added` or `organization.member_role_changed`. Requires `organizations:manage`. A system's own token may call it for its own system's organizations; another system's organization reads as not found.
+         * @description By `user_id`, or by `email`: an address with no account gets one and its invitation (as `POST /v1/users`). Answers 201 for a new member and 200 when an existing member's role was set; with `only_new`, an existing member is answered 409 `member_exists` and keeps their role. Emits `organization.member_added` or `organization.member_role_changed`. Requires `organizations:manage`. A system's own token may call it for its own system's organizations; another system's organization reads as not found. Given an `email`, that token is not told whether the address already had an account: `name` is the one sent, `status` is `active`, and `invited` is true only beside the `invitation` it asked for with `deliver: false`.
          */
         post: operations["addOrganizationMember"];
         delete?: never;
@@ -4108,7 +4113,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The challenge could not be checked (`captcha_unavailable`) */
+            /** @description The challenge could not be checked (`captcha_unavailable`), or the server has no place for another password now (`busy`, send it again after `Retry-After`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4217,7 +4222,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The challenge could not be checked (`captcha_unavailable`), or the sign-in owes a code by email that could not be sent (`code_not_sent`) */
+            /** @description The challenge could not be checked (`captcha_unavailable`), or the sign-in owes a code by email that could not be sent (`code_not_sent`), or the server is checking as many passwords as it can (`busy`, send it again after `Retry-After`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4310,6 +4315,15 @@ export interface operations {
                      *       "status_text": "Conflict"
                      *     }
                      */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
@@ -4546,6 +4560,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Too many wrong codes for this account, over all its sign-ins (`account_locked`). A recovery code still finishes this one. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     emailVerify: {
@@ -4728,6 +4751,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server has no place for another password now (`busy`); the token is not spent, send it again after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     /**
                      * @example {
                      *       "errors": [
@@ -4857,7 +4889,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The sign-in owes a code by email that could not be sent (`code_not_sent`) */
+            /** @description The sign-in owes a code by email that could not be sent (`code_not_sent`), or the server has no place for another password now (`busy`; the invitation is not spent) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5435,6 +5467,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Too many passwords sent from this address (`rate_limited`). Sends `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     guestUpgradeSocialStart: {
@@ -5657,7 +5698,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `email_not_verified`, `email_verification_required`, `signups_disabled`, `account_not_active`, or `sso_required` */
+            /** @description `email_not_verified`, `account_link_not_allowed`, `email_verification_required`, `signups_disabled`, `account_not_active`, or `sso_required` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5829,7 +5870,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            401: components["responses"]["Unauthorized"];
+            /** @description `unauthorized`, or `step_up_required` when the person did not sign in within the last 10 minutes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description `manual_linking_disabled` */
             403: {
                 headers: {
@@ -6068,7 +6117,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Signed in, or a second step is required (no session yet) */
+            /** @description Signed in, or the second step the account owes */
             200: {
                 headers: {
                     /** @description `cauthy_rt` refresh cookie. */
@@ -6130,7 +6179,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Signed in, or a second step is required (no session yet) */
+            /** @description Signed in, or the second step the account owes */
             200: {
                 headers: {
                     /** @description `cauthy_rt` refresh cookie. */
@@ -6408,6 +6457,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     setMyPicture: {
@@ -6623,6 +6681,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     regenerateMyRecoveryCodes: {
@@ -6675,12 +6742,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listMyOrganizations: {
         parameters: {
             query?: {
-                /** @description Only the organizations of this client system. */
+                /** @description Only the organizations of this client system. A token issued to an application of a system always reaches that system's only. */
                 system?: string;
             };
             header: {
@@ -7455,6 +7531,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listMySessions: {
@@ -7735,6 +7820,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description `phone_codes_unavailable` */
             503: {
                 headers: {
@@ -7780,6 +7874,15 @@ export interface operations {
             };
             /** @description `no_phone` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8237,7 +8340,7 @@ export interface operations {
                 };
             };
             /**
-             * @description `sso_required` (meta.connection names the SSO connection), `email_not_verified`,
+             * @description `sso_required` (meta.connection names the SSO connection), `email_not_verified`, `account_link_not_allowed`,
              *     `email_verification_required`, `signups_disabled`, `account_not_active`, `email_required`
              */
             403: {
@@ -8779,6 +8882,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description `rate_limited`: too many passwords sent from this address (sends `Retry-After`); `account_locked`: too many wrong passwords for this account, here or signing in */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     webauthnRegisterFinish: {
@@ -9199,7 +9311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `forbidden`: lacks `oauth_clients:manage`. */
+            /** @description `forbidden`: lacks `oauth_clients:manage`; or the client belongs to a system and the caller lacks `systems:policy`, `organizations:archive` or `organizations:delete` (and `users:import` when it imports) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11045,7 +11157,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description `last_method`: the change would leave no way to sign in (no password, passkeys, magic link, active social provider or active SSO connection) */
+            /** @description `last_method`: the change would leave its administrators no way to sign in (no password, passkeys, magic link, active social provider whose server the workspace did not choose, or active SSO connection an administrator uses) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11566,6 +11678,15 @@ export interface operations {
             };
             /** @description `tenant_not_found`: no workspace has that `X-Tenant-Key` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `too_many_endpoints`: the workspace has 20 webhook endpoints, the most there can be */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
