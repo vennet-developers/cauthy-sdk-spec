@@ -101,6 +101,8 @@ Cauthy matches it.
 
 `conformance/v0.6.0`, `spec/v0.3.0`, `go/v0.3.0`: `sign_in_client_id` and the per-application sign-in switches (`key/cauthy-key.md` §7–8); the `key.jwks` check is gone.
 
+`spec/v0.4.0`: a mailed link or its code may answer `mfa_required`, and the answers of Cauthy's December 2026 security round.
+
 ## License
 
 Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
