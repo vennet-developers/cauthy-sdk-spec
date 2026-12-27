@@ -10424,6 +10424,8 @@ export interface operations {
                         data?: (components["schemas"]["OrganizationMember"] & {
                             /** @description The invitation was sent and not yet accepted (the account has no password yet); `POST /v1/users/{id}/invite` sends it again. `status` stays `active`. */
                             invited?: boolean;
+                            /** @description Whether the account has a second step of its own, confirmed (an authenticator app, a verified phone, or a phone that approves sign-ins). A passkey does not count, nor the code by email a workspace may ask of everybody. Absent when it could not be read, which is not `false`. */
+                            second_step?: boolean;
                         })[];
                         /** @description Number of items in `data`. */
                         total_count?: number;
