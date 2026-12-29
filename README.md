@@ -76,7 +76,7 @@ Node, against a Node SDK's `verifyToken` (here `cauthy-auth` from npm; a local b
     npm install --prefix "$SDK" --ignore-scripts cauthy-auth@0.42.0 jose@5.10.0
     CAUTHY_AUTH_DIR="$SDK/node_modules/cauthy-auth" node --test vectors/verify.test.mjs
 
-Each vector whose verdict differs is printed as a `FINDING`. `VECTORS_REPORT=<file>` also writes the findings as JSON; `VECTORS_STRICT=1` makes them fail the run, for an SDK that claims to meet the rules. `conformance/reports/cauthy-auth-0.42.0.vectors.json` is the report for `cauthy-auth` 0.42.0, and CI checks it is current.
+Each vector whose verdict differs is printed as a `FINDING`. `VECTORS_REPORT=<file>` also writes the findings as JSON; `VECTORS_STRICT=1` makes them fail the run, for an SDK that claims to meet the rules. `conformance/reports/cauthy-auth-0.42.0.vectors.json` is the report for `cauthy-auth` 0.42.0, and `scripts/check-all.sh` checks it is current.
 
 After changing a case or a rule, regenerate the vectors (the keys stay):
 

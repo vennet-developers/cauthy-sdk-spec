@@ -234,6 +234,18 @@ probes:
     body: {session_id: "api-check-{run}", credential: {}}
     expect: 401
 
+  - id: me-picture-unauthenticated
+    op: PUT /v1/auth/me/picture
+    expect: 401
+  - id: me-picture-remove-unauthenticated
+    op: DELETE /v1/auth/me/picture
+    expect: 401
+  - id: image-unknown
+    op: GET /v1/images/{id}
+    tenant: false
+    params: {id: 00000000-0000-4000-8000-000000000000}
+    expect: 404
+
   # ── The member's own account ───────────────────────────────────────────
   - id: me
     op: GET /v1/auth/me
