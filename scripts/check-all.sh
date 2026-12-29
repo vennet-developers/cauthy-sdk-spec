@@ -11,6 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 echo "conformance"
 cd "$root/conformance"
 go vet ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 go test -race ./...
 cmp ../protocol/routes.yaml internal/routes/routes.yaml
 go run ./cmd/gen-openapi ../protocol/routes.yaml "$tmp/auth-bff.yaml"
@@ -29,6 +30,8 @@ test "$(grep -c '^  - { id:' ../protocol/routes.yaml)" = 75
 echo "the Go types, with the standard library only"
 cd "$root/go"
 go vet ./...
+# With the runner's Go: these types ask for an old one, and its own faults are not theirs.
+GOTOOLCHAIN="go$(sed -n 's/^go //p' ../conformance/go.mod)" go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 go test ./...
 test ! -f go.sum
 
@@ -44,6 +47,7 @@ echo "the documents and the types of @cauthyhq/spec"
 npx --yes @redocly/cli@2.71.0 lint --config openapi/redocly.yaml openapi/cauthy.yaml
 cd "$root/packages/spec"
 npm ci --no-audit --no-fund
+npm audit --audit-level=high
 npx openapi-typescript ../../openapi/cauthy.yaml -o "$tmp/cauthy.d.ts"
 npx openapi-typescript ../../openapi/auth-bff.yaml -o "$tmp/auth-bff.d.ts"
 diff -u cauthy.d.ts "$tmp/cauthy.d.ts"
